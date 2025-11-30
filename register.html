@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Book Exchange - 회원가입</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+    
+    <link rel="stylesheet" href="style.css">
+    <!-- script.js가 있으면 로드하고, 없으면 아래 내부 로직으로 대체됩니다 -->
+    <script src="script.js" onerror="console.warn('script.js 로드 실패: 내부 설정을 사용합니다.')"></script>
+</head>
+<body class="bg-gray-100 flex justify-center items-center h-screen">
+    <div id="root" class="w-full h-full max-w-md bg-white shadow-2xl relative"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+        const { ChevronLeft, Search } = lucide;
+
+        // --- [안전장치] Firebase 설정 및 초기화 ---
+        // script.js가 로드되지 않았을 경우를 대비해 설정을 내장합니다.
+        const firebaseConfig = {
+            apiKey: "AIzaSyBw2JNkUvyGpQLiNkmFxVKQHPeONgWjZ4U",
+            authDomain: "exchange-reading.firebaseapp.com",
+            projectId: "exchange-reading",
+            storageBucket: "exchange-reading.firebasestorage.app",
+            messagingSenderId: "952128247728",
+            appId: "1:952128247728:web:5bba553283f7eccc85a875",
+            measurementId: "G-H6TGZMQ8Y8"
+        };
+
+        // Firebase가 아직 초기화되지 않았다면 초기화 진행
+        if (firebase.apps.length === 0) {
+            firebase.initializeApp(firebaseConfig);
+        }
+
+        const THEME_COLOR = "bg-[#55B998]";
+        const appId = 'exchange-reading-v1'; 
+        const db = firebase.firestore(); 
+        
+        const KAYWON_MAJORS = [
+            "공간연출과", "광고브랜드디자인과", "게임미디어과", "디지털미디어디자인과",
+            "리빙디자인과", "버추얼미디어콘텐츠과", "산업디자인과", "사진예술과",
+            "순수미술과", "시각디자인과", "애니메이션과", "영상디자인과",
+            "융합예술과", "전시디자인과", "화훼디자인과", "건축디자인과"
+        ];
+
+        // Modal Component
+        const SelectionModal = ({ isOpen, onClose, title, items, onSelect }) => {
+            const [search, setSearch] = useState('');
+            if (!isOpen) return null;
+            const filteredItems = items.filter(item => item.toLowerCase().includes(search.toLowerCase()));
+            return (
+                <div className="absolute inset-0 z-[60] bg-white flex flex-col animate-in slide-in-from-right duration-200">
+                    <div className="h-14 flex items-center px-4 border-b border-gray-100">
+                        <button onClick={onClose}><i data-lucide="chevron-left" width="24"></i></button>
+                        <span className="mx-auto font-bold text-lg">{title}</span>
+                        <div className="w-6"></div>
+                    </div>
+                    <div className="p-4 bg-white border-b border-gray-100">
+                        <div className="bg-gray-100 rounded-xl flex items-center px-4 py-3 gap-2">
+                            <i data-lucide="search" width="18" class="text-gray-400"></i>
+                            <input className="bg-transparent text-sm focus:outline-none w-full" placeholder="검색어를 입력하세요" value={search} onChange={(e) => setSearch(e.target.value)} autoFocus />
+                        </div>
+                    </div>
+                    <div className="flex-1 overflow-y-auto p-4 pb-20">
+                        {filteredItems.map((item, idx) => (
+                        <button key={idx} onClick={() => { onSelect(item); onClose(); setSearch(''); }} className="w-full text-left p-4 border-b border-gray-50 hover:bg-gray-50 active:bg-gray-100 text-sm">
+                            {item}
+                        </button>
+                        ))}
+                        {filteredItems.length === 0 && <div className="text-center text-gray-400 mt-10 text-sm">검색 결과가 없습니다.</div>}
+                    </div>
+                </div>
+            );
+        };
+
+        function RegisterView() {
+            const [school, setSchool] = useState('');
+            const [major, setMajor] = useState('');
+            const [studentId, setStudentId] = useState('');
+            const [nickname, setNickname] = useState('');
+            const [password, setPassword] = useState('');
+            
+            const [isSchoolModalOpen, setSchoolModalOpen] = useState(false);
+            const [isMajorModalOpen, setMajorModalOpen] = useState(false);
+
+            const schools = ["계원예술대학교", "서울대학교", "홍익대학교", "건국대학교"]; 
+            const majors = school === "계원예술대학교" ? KAYWON_MAJORS : ["시각디자인과", "산업디자인과", "경영학과", "컴퓨터공학과"]; 
+
+            // 아이콘 리렌더링용
+            useEffect(() => {
+                if (window.lucide) window.lucide.createIcons();
+            });
+
+            const handleRegister = async () => {
+                if (!studentId || !nickname || !password || !school || !major) {
+                    alert("모든 정보를 입력해주세요.");
+                    return;
+                }
+                try {
+                    // 1. 중복 확인
+                    const q = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('profiles').where("studentId", "==", studentId);
+                    const check = await q.get();
+                    if (!check.empty) {
+                        alert("이미 존재하는 학번입니다.");
+                        return;
+                    }
+
+                    // 2. 저장
+                    const userRef = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('profiles').doc();
+                    const userData = { uid: userRef.id, studentId, password, nickname, school, major, joinedBooks: [] };
+                    await userRef.set(userData);
+
+                    // 3. 구글 시트 연동 (script.js 로드 실패 시 무시)
+                    if(window.syncToGoogleSheet) {
+                        window.syncToGoogleSheet('USER', { studentId, password, nickname, school, major });
+                    } else {
+                        console.log("Google Sheet Sync function not found (script.js missing). Skipping sync.");
+                    }
+
+                    alert("회원가입 완료! 로그인해주세요.");
+                    window.location.href = 'index.html';
+
+                } catch (e) {
+                    console.error(e);
+                    alert("오류가 발생했습니다: " + e.message);
+                }
+            };
+
+            return (
+                <div className="flex flex-col h-full bg-white relative">
+                    <div className="h-14 flex items-center px-4 border-b border-gray-100">
+                        <button onClick={() => window.location.href='index.html'}><i data-lucide="chevron-left" width="24"></i></button>
+                        <span className="ml-auto mr-auto font-bold text-lg">회원가입</span>
+                        <div className="w-6"></div>
+                    </div>
+
+                    <div className="p-6 flex flex-col gap-6 overflow-y-auto pb-24">
+                        <div className="space-y-2">
+                            <label className="text-xs text-gray-500 font-bold ml-1">학교</label>
+                            <button onClick={() => setSchoolModalOpen(true)} className={`w-full p-4 rounded-xl flex justify-between items-center text-sm border border-transparent ${school ? 'bg-white border-teal-400 text-black' : 'bg-gray-50 text-gray-400'}`} style={{ border: school ? '1px solid #55B998' : ''}}>
+                                <span>{school || "학교를 선택해주세요"}</span>
+                                <i data-lucide="search" width="16"></i>
+                            </button>
+                        </div>
+
+                        <div className="space-y-2">
+                            <label className="text-xs text-gray-500 font-bold ml-1">학과</label>
+                            <button onClick={() => { if(!school) alert("학교를 먼저 선택해주세요."); else setMajorModalOpen(true); }} disabled={!school} className={`w-full p-4 rounded-xl flex justify-between items-center text-sm ${!school ? 'opacity-50 cursor-not-allowed bg-gray-50' : major ? 'bg-white border border-teal-400 text-black' : 'bg-gray-50 text-gray-400'}`} style={{ border: major ? '1px solid #55B998' : ''}}>
+                                <span>{major || "학과를 선택해주세요"}</span>
+                                <i data-lucide="search" width="16"></i>
+                            </button>
+                        </div>
+
+                        <input value={studentId} onChange={e=>setStudentId(e.target.value)} className="w-full p-4 bg-gray-50 rounded-xl focus:outline-none text-sm bg-gray-50" placeholder="학번을 입력하세요" />
+                        <input value={nickname} onChange={e=>setNickname(e.target.value)} className="w-full p-4 bg-gray-50 rounded-xl focus:outline-none text-sm bg-gray-50" placeholder="닉네임을 입력하세요" />
+                        <input type="password" value={password} onChange={e=>setPassword(e.target.value)} className="w-full p-4 bg-gray-50 rounded-xl focus:outline-none text-sm bg-gray-50" placeholder="비밀번호를 입력하세요" />
+
+                        <button onClick={handleRegister} className={`w-full mt-4 p-4 rounded-xl text-white font-bold ${THEME_COLOR}`}>
+                            입력 완료
+                        </button>
+                    </div>
+
+                    <SelectionModal isOpen={isSchoolModalOpen} onClose={() => setSchoolModalOpen(false)} title="학교 검색" items={schools} onSelect={(val) => { setSchool(val); setMajor(''); }} />
+                    <SelectionModal isOpen={isMajorModalOpen} onClose={() => setMajorModalOpen(false)} title="학과 검색" items={majors} onSelect={(val) => setMajor(val)} />
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<RegisterView />);
+        // 안전한 아이콘 로딩
+        setTimeout(() => { if(window.lucide) window.lucide.createIcons(); }, 100);
+    </script>
+</body>
+</html>
